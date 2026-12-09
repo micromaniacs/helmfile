@@ -2,7 +2,7 @@ name: docker
 
 on:
   schedule:
-    - cron: '0 3 * * *'  # daily 03:00 UTC
+    - cron: "0 3 * * *" # daily 03:00 UTC
   workflow_dispatch:
 
 jobs:
@@ -15,16 +15,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-
-      - name: Generate Dockerfile
-        run: go run ./cmd/image
-
-      - name: Resolve image tag
-        run: echo "HELMFILE_VERSION=$(sed -n 's/^ARG HELMFILE_VERSION=//p' Dockerfile)" >> "$GITHUB_ENV"
+      - name: Discover latest tool versions
+        run: |
+          KUBECTL_VERSION="$(curl -fsSL 'https://dl.k8s.io/release/stable.txt' | sed 's/^v//' | tr -d '[:space:]')"
+          HELMFILE_VERSION="$(curl -fsSL \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'Authorization: Bearer ${{ github.token }}' \
+            'https://api.github.com/repos/helmfile/helmfile/releases/latest' \
+            | jq -r '.tag_name | select(. != null) | ltrimstr("v")')"
+          NODE_VERSION="$(curl -fsSL 'https://hub.docker.com/v2/repositories/library/node/tags/?name=alpine&page_size=100' \
+            | jq -r '[.results[]? | select(.name | test("^[0-9]+\\.[0-9]+\\.[0-9]+-alpine$")) | select(([.images[]? | select(.os == "linux") | .architecture] | (index("amd64") != null) and (index("arm64") != null))) | .name | rtrimstr("-alpine")] | sort_by(split(".") | map(tonumber)) | last // empty')"
+          ALPINE_VERSION="$(curl -fsSL 'https://hub.docker.com/v2/repositories/library/alpine/tags/?page_size=100' \
+            | jq -r '[.results[]? | select(.name | test("^[0-9]+\\.[0-9]+$")) | select(([.images[]? | select(.os == "linux") | .architecture] | (index("amd64") != null) and (index("arm64") != null))) | .name] | sort_by(split(".") | map(tonumber)) | last // empty')"
+          if [ -z "${KUBECTL_VERSION}" ] || [ -z "${HELMFILE_VERSION}" ] || [ -z "${NODE_VERSION}" ] || [ -z "${ALPINE_VERSION}" ]; then
+            echo "Failed to discover toolchain versions" >&2
+            exit 1
+          fi
+          echo "KUBECTL_VERSION=${KUBECTL_VERSION}" >> "$GITHUB_ENV"
+          echo "HELMFILE_VERSION=${HELMFILE_VERSION}" >> "$GITHUB_ENV"
+          echo "NODE_VERSION=${NODE_VERSION}" >> "$GITHUB_ENV"
+          echo "ALPINE_VERSION=${ALPINE_VERSION}" >> "$GITHUB_ENV"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -42,15 +52,33 @@ jobs:
       - name: Lowercase repository name
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          labels: |
+            org.opencontainers.image.description=Docker image for Kubernetes deploys in CI/CD based on the official helmfile image with kubectl and Node.js
+            org.opencontainers.image.licenses=BSD-2-Clause
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.HELMFILE_VERSION }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.HELMFILE_VERSION }}
+            type=semver,pattern={{major}},value=${{ env.HELMFILE_VERSION }}
+
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ env.HELMFILE_VERSION }}
+          provenance: false
+          build-args: |
+            HELMFILE_VERSION=${{ env.HELMFILE_VERSION }}
+            NODE_VERSION=${{ env.NODE_VERSION }}
+            ALPINE_VERSION=${{ env.ALPINE_VERSION }}
+            KUBECTL_VERSION=${{ env.KUBECTL_VERSION }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

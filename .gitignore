@@ -1,9 +1,2 @@
-# Build artifacts
-build/
-/Dockerfile
-
-# Dependencies
-vendor/
-
 # OS
 .DS_Store

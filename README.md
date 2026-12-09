@@ -10,31 +10,27 @@ Bundled tools:
 
 ## Image
 
-Published to GHCR as `ghcr.io/alexeyco/helmfile`:
+Published to GHCR as `ghcr.io/micromaniacs/helmfile` (the image name is
+derived from the repository name):
 
-- Tags: `latest` and the bundled helmfile version (e.g. `1.7.4`)
+- Tags: `latest`, major (e.g. `1`), major.minor (e.g. `1.8`) and the full version (e.g. `1.8.7`); all track the newest build
 - Multi-arch: `linux/amd64` and `linux/arm64`
 - Alpine-based via the official helmfile base image (shell available, so
   scripts work)
 - Rebuilt daily at 03:00 UTC via CI (also manually triggerable); untagged
   versions are cleaned up automatically
+- CI always builds with the newest stable helmfile, kubectl, Node.js and
+  Alpine releases
 
-## Development
+## Local build
 
-Requirements: Go 1.27+, golangci-lint v2+.
+The `ARG` defaults in the `Dockerfile` only apply to local builds; CI builds
+with the newest stable tool versions.
 
-| Command         | Description                                   |
-| --------------- | --------------------------------------------- |
-| `make`          | Show help                                     |
-| `make mod`      | Tidy and download dependencies                |
-| `make fmt`      | Format code (golangci-lint)                   |
-| `make lint`     | Run linters (golangci-lint)                   |
-| `make test`     | Run tests                                     |
-| `make build`    | Build binary into `./build`                   |
-| `make run`      | Run the app                                   |
-| `make generate` | Generate Dockerfile with latest tool versions |
-| `make image`    | Generate Dockerfile and build the local image |
-| `make mock`     | Generate mocks (uber/mock)                    |
+```sh
+docker build -t ghcr.io/micromaniacs/helmfile:local .
+docker run --rm ghcr.io/micromaniacs/helmfile:local sh -c 'helmfile version && helm version && helm diff version && kubectl version --client && node --version && npm --version'
+```
 
 ## License
 
